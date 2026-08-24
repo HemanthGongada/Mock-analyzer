@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Smart CAT · Error Log & Analyzer</title>
+  <!-- Tailwind + Chart.js CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    body { background: #0f172a; } /* slate-900 */
+    .glass-card { background: rgba(30, 41, 59, 0.7); backdrop-filter: blur(4px); border: 1px solid #334155; }
+    .accent-glow { box-shadow: 0 0 12px rgba(56, 189, 248, 0.2); }
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: #1e293b; }
+    ::-webkit-scrollbar-thumb { background: #38bdf8; border-radius: 12px; }
+  </style>
+</head>
+<body class="text-gray-200 antialiased p-4 md:p-6 min-h-screen">
+
+<div id="app" class="max-w-7xl mx-auto space-y-6">
+
+  <!-- HEADER -->
+  <header class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-700 pb-4">
+    <div>
+      <h1 class="text-3xl font-extrabold tracking-tight bg-gradient-to-r from-sky-400 to-indigo-400 bg-clip-text text-transparent">⏳ CAT<span class="text-slate-300">·ERROR LAB</span></h1>
+      <p class="text-sm text-slate-400">Mock analyzer · 7‑day revision · error anatomy</p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <button onclick="exportBackup()" class="px-4 py-1.5 text-sm bg-slate-700 hover:bg-slate-600 rounded-lg transition border border-slate-600">⬇ Export</button>
+      <button onclick="document.getElementById('importInput').click()" class="px-4 py-1.5 text-sm bg-slate-700 hover:bg-slate-600 rounded-lg transition border border-slate-600">⬆ Import</button>
+      <input type="file" id="importInput" accept=".json" class="hidden" onchange="importBackup(event)">
+      <button onclick="resetAllData()" class="px-4 py-1.5 text-sm bg-rose-900/40 hover:bg-rose-800/50 rounded-lg border border-rose-700/50">✕ Reset</button>
+    </div>
+  </header>
+
+  <!-- DASHBOARD CHARTS + SUMMARY -->
+  <section class="grid grid-cols-1 lg:grid-cols-4 gap-4">
+    <div class="glass-card rounded-2xl p-4 col-span-1 lg:col-span-1 flex flex-col gap-2">
+      <span class="text-xs uppercase tracking-wider text-slate-400">Lifetime</span>
+      <div class="flex justify-between"><span>Mocks</span><span id="totalMocks" class="font-mono text-sky-300">0</span></div>
+      <div class="flex justify-between"><span>Highest Net</span><span id="highestScore" class="font-mono text-emerald-300">0</span></div>
+      <div class="flex justify-between"><span>Avg Accuracy</span><span id="avgAccuracy" class="font-mono text-indigo-300">0%</span></div>
+      <div class="flex justify-between"><span>Pending Review</span><span id="pendingReview" class="font-mono text-amber-300">0</span></div>
+      <div class="flex justify-between"><span>Silly Error Rate</span><span id="sillyRate" class="font-mono text-rose-300">0%</span></div>
+    </div>
+    <div class="glass-card rounded-2xl p-3 col-span-1 lg:col-span-3 h-48 flex items-center justify-center">
+      <canvas id="scoreChart" width="200" height="80" class="w-full h-full max-h-40"></canvas>
+    </div>
+  </section>
+
+  <!-- CHARTS ROW: bar + doughnut -->
+  <section class="grid grid-cols-1 md:grid-cols-2 gap-4">
+    <div class="glass-card rounded-2xl p-3 h-48 flex items-center justify-center"><canvas id="sectionalChart" width="200" height="80" class="w-full h-full max-h-36"></canvas></div>
+    <div class="glass-card rounded-2xl p-3 h-48 flex items-center justify-center"><canvas id="errorChart" width="200" height="80" class="w-full h-full max-h-36"></canvas></div>
+  </section>
+
+  <!-- MAIN: MOCK TRACKER + ERROR LOGGER -->
+  <div class="grid grid-cols-1 lg:grid-cols-5 gap-6">
+    <!-- LEFT: Add Mock + Scorecard -->
+    <div class="lg:col-span-2 space-y-4">
+      <div class="glass-card rounded-2xl p-5">
+        <h2 class="text-lg font-semibold text-sky-300 flex items-center gap-2">📊 Add Mock</h2>
+        <div class="mt-3 grid grid-cols-2 gap-3">
+          <select id="mockType" class="col-span-2 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm">
+            <option value="full">Full-Length Mock</option>
+            <option value="sectional">Sectional Mock</option>
+          </select>
+          <input id="mockName" placeholder="e.g. SIMCAT 1" class="col-span-2 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm">
+          <input type="date" id="mockDate" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm">
+          <input type="time" id="mockTime" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm">
+          <select id="sectionFocus" class="col-span-2 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm">
+            <option value="VARC">VARC</option>
+            <option value="DILR">DILR</option>
+            <option value="QA">QA</option>
+          </select>
+        </div>
+        <hr class="border-slate-700 my-3">
+        <div id="scoreInputs" class="grid grid-cols-2 gap-2 text-sm">
+          <!-- dynamic inputs generated by JS -->
+          <div class="col-span-2 text-slate-400 text-xs">Sectional scores will appear here</div>
+        </div>
+        <button onclick="saveMock()" class="mt-4 w-full bg-indigo-600 hover:bg-indigo-500 rounded-lg py-2 font-semibold transition">➕ Save Mock</button>
+      </div>
+
+      <!-- Error Logger -->
+      <div class="glass-card rounded-2xl p-5">
+        <h2 class="text-lg font-semibold text-amber-300 flex items-center gap-2">🧾 Log Error</h2>
+        <div class="mt-2 grid grid-cols-2 gap-2 text-sm">
+          <select id="errorMockSelect" class="col-span-2 bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5"></select>
+          <select id="errorSection" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5"><option>VARC</option><option>DILR</option><option>QA</option></select>
+          <select id="errorTopic" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5"><option>Arithmetic</option><option>Algebra</option><option>Geometry</option></select>
+          <select id="errorSubTopic" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5"><option>Percentages</option><option>Ratios</option><option>Profit</option></select>
+          <input id="errorQNum" placeholder="Q#" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5">
+          <select id="errorDifficulty" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5"><option>Easy</option><option>Medium</option><option>Hard</option><option>Very Hard</option></select>
+          <select id="errorStatus" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5"><option>Incorrect</option><option>Unattempted / Trapped</option></select>
+          <select id="errorCategory" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5"><option>Conceptual Error</option><option>Silly/Execution</option><option>Strategy/Time</option><option>Failed Guesswork</option></select>
+          <input id="errorTimeSpent" placeholder="Time spent (min)" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5">
+          <input id="errorIdealTime" placeholder="Ideal time (min)" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5">
+          <textarea id="errorWhatWent" placeholder="What went wrong?" class="col-span-2 bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-sm"></textarea>
+          <textarea id="errorLearning" placeholder="Correct shortcut / learning" class="col-span-2 bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-sm"></textarea>
+          <div class="col-span-2 flex items-center gap-3">
+            <label class="flex items-center gap-1"><input type="checkbox" id="flagReview" class="accent-sky-400"> Flag for 7-day review</label>
+            <button onclick="saveError()" class="bg-amber-700 hover:bg-amber-600 px-4 py-1.5 rounded-lg text-sm font-medium">Log Error</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT: Revision Bucket + Mock list -->
+    <div class="lg:col-span-3 space-y-4">
+      <div class="glass-card rounded-2xl p-5">
+        <h2 class="text-lg font-semibold text-cyan-300 flex items-center gap-2">📌 Revision Bucket (7‑day)</h2>
+        <div id="revisionBucket" class="max-h-48 overflow-y-auto space-y-2 mt-2 text-sm"></div>
+      </div>
+      <div class="glass-card rounded-2xl p-5">
+        <h2 class="text-lg font-semibold text-indigo-300 flex items-center gap-2">📋 Mock History</h2>
+        <div id="mockList" class="max-h-56 overflow-y-auto space-y-2 mt-2 text-sm"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  (function() {
+    // ---------- DATA LAYER ----------
+    let appData = {
+      mocks: [],        // { id, type, name, date, time, section, scores: {VARC,DILR,QA, totalAttempted, totalCorrect, totalIncorrect, netMarks, accuracy}, errors: [] }
+      errors: []        // { id, mockId, section, topic, subTopic, qNum, difficulty, status, category, timeSpent, idealTime, whatWent, learning, flagReview, reviewDue, resolved }
+    };
+
+    function loadData() {
+      const stored = localStorage.getItem('catErrorLab');
+      if (stored) {
+        try { appData = JSON.parse(stored); } catch(e) {}
+      }
+      // ensure errors array
+      if (!appData.errors) appData.errors = [];
+      if (!appData.mocks) appData.mocks = [];
+    }
+    function saveData() {
+      localStorage.setItem('catErrorLab', JSON.stringify(appData));
+      renderAll();
+    }
+
+    // ---------- HELPERS ----------
+    function generateId() { return Date.now().toString(36) + Math.random().toString(36).slice(2,6); }
+
+    function calcFullScore(v, d, q) {
+      // v,d,q: { attempted, correct, mcqIncorrect, titaIncorrect }
+      const calcSection = (sec) => {
+        const correct = sec.correct || 0;
+        const mcqWrong = sec.mcqIncorrect || 0;
+        const titaWrong = sec.titaIncorrect || 0;
+        return (correct * 3) - (mcqWrong * 1) + (titaWrong * 0);
+      };
+      const vMarks = calcSection(v); const dMarks = calcSection(d); const qMarks = calcSection(q);
+      const total = vMarks + dMarks + qMarks;
+      const attempted = (v.attempted||0)+(d.attempted||0)+(q.attempted||0);
+      const correct = (v.correct||0)+(d.correct||0)+(q.correct||0);
+      const incorrect = (v.mcqIncorrect||0)+(v.titaIncorrect||0)+(d.mcqIncorrect||0)+(d.titaIncorrect||0)+(q.mcqIncorrect||0)+(q.titaIncorrect||0);
+      const accuracy = attempted ? Math.round((correct/attempted)*100) : 0;
+      return { vMarks, dMarks, qMarks, total, attempted, correct, incorrect, accuracy };
+    }
+
+    function calcSectionalScore(sec) {
+      const correct = sec.correct || 0;
+      const mcqWrong = sec.mcqIncorrect || 0;
+      const titaWrong = sec.titaIncorrect || 0;
+      const net = (correct * 3) - (mcqWrong * 1);
+      const attempted = sec.attempted || 0;
+      const accuracy = attempted ? Math.round((correct/attempted)*100) : 0;
+      return { net, attempted, correct, incorrect: (mcqWrong+titaWrong), accuracy };
+    }
+
+    // ---------- RENDER ----------
+    function renderAll() {
+      renderMockSelect();
+      renderMockList();
+      renderRevisionBucket();
+      updateSummaryAndCharts();
+    }
+
+    function renderMockSelect() {
+      const sel = document.getElementById('errorMockSelect');
+      if (!sel) return;
+      sel.innerHTML = '<option value="">— select mock —</option>';
+      appData.mocks.forEach(m => {
+        const opt = document.createElement('option');
+        opt.value = m.id;
+        opt.textContent = `${m.name} (${m.date})`;
+        sel.appendChild(opt);
+      });
+    }
+
+    function renderMockList() {
+      const container = document.getElementById('mockList');
+      if (!container) return;
+      if (!appData.mocks.length) { container.innerHTML = '<div class="text-slate-500 text-sm">No mocks logged yet.</div>'; return; }
+      container.innerHTML = '';
+      appData.mocks.slice().reverse().forEach(m => {
+        const div = document.createElement('div');
+        div.className = 'bg-slate-800/60 p-3 rounded-xl border border-slate-700 flex flex-wrap justify-between items-center';
+        let scoreStr = '';
+        if (m.type === 'full') {
+          const s = m.scores || {};
+          scoreStr = `Net ${s.total||0} | V:${s.vMarks||0} D:${s.dMarks||0} Q:${s.qMarks||0}`;
+        } else {
+          const s = m.scores || {};
+          scoreStr = `${m.section||''} net ${s.net||0} (acc ${s.accuracy||0}%)`;
+        }
+        div.innerHTML = `
+          <div><span class="font-medium text-sky-200">${m.name}</span> <span class="text-xs text-slate-400">${m.date} ${m.time||''}</span><br><span class="text-xs text-slate-400">${m.type} ${m.section||''} ${scoreStr}</span></div>
+          <button onclick="deleteMock('${m.id}')" class="text-rose-400 hover:text-rose-300 text-xs bg-rose-900/30 px-2 py-0.5 rounded">✕</button>
+        `;
+        container.appendChild(div);
+      });
+    }
+
+    function renderRevisionBucket() {
+      const container = document.getElementById('revisionBucket');
+      if (!container) return;
+      const flagged = appData.errors.filter(e => e.flagReview && !e.resolved);
+      if (!flagged.length) { container.innerHTML = '<div class="text-slate-500 text-sm">✅ No pending revisions.</div>'; return; }
+      container.innerHTML = '';
+      const today = new Date().toISOString().slice(0,10);
+      flagged.forEach(e => {
+        const due = e.reviewDue || '2026-01-01';
+        const overdue = due < today;
+        const div = document.createElement('div');
+        div.className = `bg-slate-800/70 p-2 rounded-lg border-l-4 ${overdue ? 'border-rose-400' : 'border-amber-400'} flex justify-between items-center text-sm`;
+        div.innerHTML = `
+          <div><span class="text-sky-200">Q${e.qNum||'?'}</span> <span class="text-slate-300">${e.section||''}</span> · ${e.topic||''} <span class="text-xs ${overdue?'text-rose-300':'text-amber-300'}">${overdue?'⚠️ overdue':'due '+due}</span></div>
+          <button onclick="resolveError('${e.id}')" class="bg-emerald-800/60 hover:bg-emerald-700 px-2 py-0.5 rounded text-xs">✔ Resolve</button>
+        `;
+        container.appendChild(div);
+      });
+    }
+
+    // ---------- SUMMARY & CHARTS ----------
+    function updateSummaryAndCharts() {
+      const mocks = appData.mocks;
+      const errors = appData.errors;
+      const fullMocks = mocks.filter(m => m.type === 'full');
+      const allScores = fullMocks.map(m => m.scores?.total || 0);
+      const highest = allScores.length ? Math.max(...allScores) : 0;
+      const totalMocks = mocks.length;
+      const pending = errors.filter(e => e.flagReview && !e.resolved).length;
+      // silly rate: errors with category "Silly/Execution" / total errors
+      const sillyCount = errors.filter(e => e.category === 'Silly/Execution').length;
+      const sillyRate = errors.length ? Math.round((sillyCount/errors.length)*100) : 0;
+      // avg accuracy
+      let accSum = 0, accCount = 0;
+      mocks.forEach(m => {
+        if (m.scores && m.scores.accuracy !== undefined) { accSum += m.scores.accuracy; accCount++; }
+      });
+      const avgAcc = accCount ? Math.round(accSum/accCount) : 0;
+
+      document.getElementById('totalMocks').innerText = totalMocks;
+      document.getElementById('highestScore').innerText = highest;
+      document.getElementById('avgAccuracy').innerText = avgAcc+'%';
+      document.getElementById('pendingReview').innerText = pending;
+      document.getElementById('sillyRate').innerText = sillyRate+'%';
+
+      // CHARTS
+      renderScoreChart(fullMocks);
+      renderSectionalChart(fullMocks);
+      renderErrorChart(errors);
+    }
+
+    let scoreChartInstance = null;
+    function renderScoreChart(fullMocks) {
+      const ctx = document.getElementById('scoreChart')?.getContext('2d');
+      if (!ctx) return;
+      const sorted = [...fullMocks].sort((a,b) => new Date(a.date) - new Date(b.date));
+      const labels = sorted.map(m => m.name.slice(0,8));
+      const data = sorted.map(m => m.scores?.total || 0);
+      if (scoreChartInstance) scoreChartInstance.destroy();
+      scoreChartInstance = new Chart(ctx, {
+        type: 'line',
+        data: { labels, datasets: [{ label: 'Net Score', data, borderColor: '#38bdf8', backgroundColor: 'rgba(56,189,248,0.1)', tension: 0.2 }] },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#94a3b8' } } }, scales: { y: { beginAtZero: true, grid: { color: '#334155' }, ticks: { color: '#94a3b8' } }, x: { ticks: { color: '#94a3b8' } } } }
+      });
+    }
+    let sectionalChartInstance = null;
+    function renderSectionalChart(fullMocks) {
+      const ctx = document.getElementById('sectionalChart')?.getContext('2d');
+      if (!ctx) return;
+      let vSum=0,dSum=0,qSum=0,count=0;
+      fullMocks.forEach(m => {
+        if (m.scores) { vSum+=m.scores.vMarks||0; dSum+=m.scores.dMarks||0; qSum+=m.scores.qMarks||0; count++; }
+      });
+      const avg = count ? [vSum/count, dSum/count, qSum/count] : [0,0,0];
+      if (sectionalChartInstance) sectionalChartInstance.destroy();
+      sectionalChartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: { labels: ['VARC','DILR','QA'], datasets: [{ label: 'Avg marks', data: avg, backgroundColor: ['#38bdf8','#818cf8','#34d399'] }] },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#94a3b8' } } }, scales: { y: { beginAtZero: true, grid: { color: '#334155' }, ticks: { color: '#94a3b8' } }, x: { ticks: { color: '#94a3b8' } } } }
+      });
+    }
+    let errorChartInstance = null;
+    function renderErrorChart(errors) {
+      const ctx = document.getElementById('errorChart')?.getContext('2d');
+      if (!ctx) return;
+      const catMap = {'Conceptual Error':0,'Silly/Execution':0,'Strategy/Time':0,'Failed Guesswork':0};
+      errors.forEach(e => { if (catMap.hasOwnProperty(e.category)) catMap[e.category]++; });
+      const vals = Object.values(catMap);
+      if (errorChartInstance) errorChartInstance.destroy();
+      errorChartInstance = new Chart(ctx, {
+        type: 'doughnut',
+        data: { labels: Object.keys(catMap), datasets: [{ data: vals, backgroundColor: ['#f59e0b','#f472b6','#60a5fa','#a78bfa'] }] },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#94a3b8', boxWidth: 10 } } } }
+      });
+    }
+
+    // ---------- CRUD MOCK ----------
+    window.saveMock = function() {
+      const type = document.getElementById('mockType').value;
+      const name = document.getElementById('mockName').value.trim() || 'Mock';
+      const date = document.getElementById('mockDate').value || new Date().toISOString().slice(0,10);
+      const time = document.getElementById('mockTime').value || '00:00';
+      const section = document.getElementById('sectionFocus').value;
+
+      // gather scores
+      let scores = {};
+      if (type === 'full') {
+        const v = { attempted: +document.getElementById('v_attempted')?.value||0, correct: +document.getElementById('v_correct')?.value||0, mcqIncorrect: +document.getElementById('v_mcq')?.value||0, titaIncorrect: +document.getElementById('v_tita')?.value||0 };
+        const d = { attempted: +document.getElementById('d_attempted')?.value||0, correct: +document.getElementById('d_correct')?.value||0, mcqIncorrect: +document.getElementById('d_mcq')?.value||0, titaIncorrect: +document.getElementById('d_tita')?.value||0 };
+        const q = { attempted: +document.getElementById('q_attempted')?.value||0, correct: +document.getElementById('q_correct')?.value||0, mcqIncorrect: +document.getElementById('q_mcq')?.value||0, titaIncorrect: +document.getElementById('q_tita')?.value||0 };
+        const res = calcFullScore(v,d,q);
+        scores = { vMarks:res.vMarks, dMarks:res.dMarks, qMarks:res.qMarks, total:res.total, attempted:res.attempted, correct:res.correct, incorrect:res.incorrect, accuracy:res.accuracy };
+      } else {
+        const attempted = +document.getElementById('s_attempted')?.value||0;
+        const correct = +document.getElementById('s_correct')?.value||0;
+        const mcq = +document.getElementById('s_mcq')?.value||0;
+        const tita = +document.getElementById('s_tita')?.value||0;
+        const res = calcSectionalScore({ attempted, correct, mcqIncorrect: mcq, titaIncorrect: tita });
+        scores = { net:res.net, attempted:res.attempted, correct:res.correct, incorrect:res.incorrect, accuracy:res.accuracy };
+      }
+      const mock = { id: generateId(), type, name, date, time, section: type==='full'?null:section, scores, errors: [] };
+      appData.mocks.push(mock);
+      saveData();
+      // reset fields
+      document.getElementById('mockName').value = '';
+    };
+
+    window.deleteMock = function(id) {
+      if (!confirm('Delete mock and its errors?')) return;
+      appData.mocks = appData.mocks.filter(m => m.id !== id);
+      appData.errors = appData.errors.filter(e => e.mockId !== id);
+      saveData();
+    };
+
+    // ---------- SAVE ERROR ----------
+    window.saveError = function() {
+      const mockId = document.getElementById('errorMockSelect').value;
+      if (!mockId) { alert('Select a mock first'); return; }
+      const section = document.getElementById('errorSection').value;
+      const topic = document.getElementById('errorTopic').value;
+      const subTopic = document.getElementById('errorSubTopic').value;
+      const qNum = document.getElementById('errorQNum').value || '?';
+      const difficulty = document.getElementById('errorDifficulty').value;
+      const status = document.getElementById('errorStatus').value;
+      const category = document.getElementById('errorCategory').value;
+      const timeSpent = document.getElementById('errorTimeSpent').value || '0';
+      const idealTime = document.getElementById('errorIdealTime').value || '0';
+      const whatWent = document.getElementById('errorWhatWent').value || '';
+      const learning = document.getElementById('errorLearning').value || '';
+      const flagReview = document.getElementById('flagReview').checked;
+
+      const mock = appData.mocks.find(m => m.id === mockId);
+      let reviewDue = null;
+      if (flagReview && mock) {
+        const d = new Date(mock.date);
+        d.setDate(d.getDate() + 7);
+        reviewDue = d.toISOString().slice(0,10);
+      }
+      const error = {
+        id: generateId(), mockId, section, topic, subTopic, qNum, difficulty, status, category,
+        timeSpent, idealTime, whatWent, learning, flagReview, reviewDue, resolved: false
+      };
+      appData.errors.push(error);
+      saveData();
+      // reset flag
+      document.getElementById('flagReview').checked = false;
+      document.getElementById('errorWhatWent').value = '';
+      document.getElementById('errorLearning').value = '';
+      document.getElementById('errorQNum').value = '';
+    };
+
+    window.resolveError = function(id) {
+      const e = appData.errors.find(er => er.id === id);
+      if (e) { e.resolved = true; saveData(); }
+    };
+
+    // ---------- IMPORT/EXPORT / RESET ----------
+    window.exportBackup = function() {
+      const blob = new Blob([JSON.stringify(appData, null, 2)], {type:'application/json'});
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'catErrorLab_backup.json';
+      a.click();
+    };
+    window.importBackup = function(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try { appData = JSON.parse(e.target.result); saveData(); } catch(ex) { alert('Invalid file'); }
+      };
+      reader.readAsText(file);
+    };
+    window.resetAllData = function() {
+      if (confirm('Delete all data?')) { appData = { mocks: [], errors: [] }; saveData(); }
+    };
+
+    // ---------- DYNAMIC SCORE INPUTS ----------
+    function updateScoreInputs() {
+      const type = document.getElementById('mockType').value;
+      const container = document.getElementById('scoreInputs');
+      if (type === 'full') {
+        container.innerHTML = `
+          <div class="col-span-2 grid grid-cols-4 gap-1 text-xs text-slate-400"><span>Section</span><span>Attempt</span><span>Correct</span><span>MCQ wrong</span><span>TITA wrong</span></div>
+          ${['VARC','DILR','QA'].map(s => `
+            <div class="col-span-2 grid grid-cols-5 gap-1 items-center">
+              <span class="text-xs font-medium text-sky-200">${s}</span>
+              <input id="${s.toLowerCase()}_attempted" type="number" min="0" class="bg-slate-800 border border-slate-700 rounded px-1 py-0.5 text-sm w-full" placeholder="0">
+              <input id="${s.toLowerCase()}_correct" type="number" min="0" class="bg-slate-800 border border-slate-700 rounded px-1 py-0.5 text-sm w-full" placeholder="0">
+              <input id="${s.toLowerCase()}_mcq" type="number" min="0" class="bg-slate-800 border border-slate-700 rounded px-1 py-0.5 text-sm w-full" placeholder="0">
+              <input id="${s.toLowerCase()}_tita" type="number" min="0" class="bg-slate-800 border border-slate-700 rounded px-1 py-0.5 text-sm w-full" placeholder="0">
+            </div>
+          `).join('')}
+        `;
+      } else {
+        container.innerHTML = `
+          <div class="col-span-2 grid grid-cols-4 gap-1 text-xs text-slate-400"><span>Attempt</span><span>Correct</span><span>MCQ wrong</span><span>TITA wrong</span></div>
+          <div class="col-span-2 grid grid-cols-4 gap-1">
+            <input id="s_attempted" type="number" min="0" class="bg-slate-800 border border-slate-700 rounded px-1 py-0.5 text-sm" placeholder="0">
+            <input id="s_correct" type="number" min="0" class="bg-slate-800 border border-slate-700 rounded px-1 py-0.5 text-sm" placeholder="0">
+            <input id="s_mcq" type="number" min="0" class="bg-slate-800 border border-slate-700 rounded px-1 py-0.5 text-sm" placeholder="0">
+            <input id="s_tita" type="number" min="0" class="bg-slate-800 border border-slate-700 rounded px-1 py-0.5 text-sm" placeholder="0">
+          </div>
+        `;
+      }
+    }
+    document.getElementById('mockType')?.addEventListener('change', updateScoreInputs);
+    window.addEventListener('DOMContentLoaded', () => {
+      loadData();
+      updateScoreInputs();
+      renderAll();
+    });
+  })();
+</script>
+</body>
+</html>
